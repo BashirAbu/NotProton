@@ -104,6 +104,19 @@ GPTK `libd3dshared.dylib`; the variant lays GPTK's `d3d*`/`dxgi` DLLs and their 
 
 Tested: Order of the Sinking Star (DX12-only) runs, reporting feature level 12_2.
 
+## Graphics: DXMT (DX10/DX11 on Metal)
+
+[DXMT](https://github.com/3Shain/dxmt) (LGPL-2.1) is the open-source alternative for
+DX10/DX11, and it carries 32-bit DLLs, which GPTK lacks. Unpack a
+`dxmt-<version>-builtin.tar.gz` release to `~/Library/Application Support/DXMT/<version>`
+and copy `examples/variants/dxmt-free-runner.conf` to the variants folder. It shares the
+"Graphics" dropdown with D3DMetal, so each game picks one of them, or
+`NOTPROTON_RUNNER_VARIANT=dxmt %command%`. Checked with v0.80: the variant builds and
+`winemetal.so` finds every Wine symbol it needs in this runner.
+
+DX9 and native Vulkan/OpenGL games have no Metal path here: with neither variant they
+get Wine's wined3d, which draws through OpenGL.
+
 ## Smoke test
 
 ```sh
