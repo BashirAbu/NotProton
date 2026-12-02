@@ -716,7 +716,7 @@ $np_v_p
     done
   done
   # A tree on a case-sensitive volume can't be probed by name, so every file gets read.
-  np_v_p=$( ( cd "$1" && find . -name '.?*' -prune -o -type f -print ) |
+  np_v_p=$( ( cd "$1" && find . -name '.?*' -prune -o \( -type f -o -type l \) -print ) |
     awk -v d="$np_v_nd" '{
       sub(/^\.\//, ""); p = tolower(d == "" ? $0 : d "/" $0)
       if (p ~ /^lib\/wine\/(x86_64|i386|aarch64|arm64ec)-(windows\/(ntdll|lsteamclient)\.dll|unix\/(ntdll|lsteamclient)\.so)$/) { print p; exit }
@@ -785,6 +785,7 @@ np_variant_manifest() {
     np_variant_read "$np_v_name" || return 1
     printf '%s %s\n' "$np_v_name" "$np_v_dst"
     ( cd "$np_v_src" && find . -name '.?*' -prune -o -type f -exec stat -f '%N %z %m' {} + ) | LC_ALL=C sort
+    ( cd "$np_v_src" && find . -name '.?*' -prune -o -type l -exec stat -L -f '%N %z %m link' {} + ) | LC_ALL=C sort
     printf '%s\n' "$np_v_removes" | awk 'NF { print "remove " $0 }'
   done
   np_v_mbase="$np_support/runners/crossover-$np_build/CrossOver"
@@ -936,6 +937,30 @@ NP_V_REMOVES
     done < "$np_v_root/.np-take"
     # A downloaded tree arrives quarantined and Gatekeeper can refuse to dlopen it.
     xargs -0 xattr -d com.apple.quarantine < "$np_v_root/.np-at" 2>/dev/null || true
+
+    # A link lands as a link to the file it resolves to, not a copy: GPTK's unix libraries
+    # are all links to libd3dshared.dylib, and each has to be the one image ntdll loaded.
+    ( cd "$np_v_src" && find . -name '.?*' -prune -o -type l -print ) > "$np_v_root/.np-links" || return 1
+    while IFS= read -r np_v_rel; do
+      np_v_rel=${np_v_rel#./}
+      np_v_to=$(cd "$np_v_src" && /bin/realpath "$np_v_rel" 2>/dev/null) || np_v_to=""
+      if [ ! -f "$np_v_to" ]; then
+        np_variant_say "$np_v_name: $np_v_rel points at no file, skipped"
+        continue
+      fi
+      np_v_at="$np_v_root/CrossOver/$np_v_dst/$np_v_rel"
+      if [ ! -d "${np_v_at%/*}" ]; then
+        np_variant_say "$np_v_name: $np_v_rel has no counterpart in this runner, skipped"
+        continue
+      fi
+      if [ -d "$np_v_at" ] && [ ! -L "$np_v_at" ]; then
+        np_variant_say "$np_v_name: $np_v_rel would replace a folder, skipped"
+        continue
+      fi
+      rm -f "$np_v_at" && ln -s "$np_v_to" "$np_v_at" || return 1
+      np_v_laid=$(( np_v_laid + 1 ))
+    done < "$np_v_root/.np-links"
+    rm -f "$np_v_root/.np-links"
     rm -f "$np_v_root/.np-files" "$np_v_root/.np-mine" "$np_v_root/.np-take" "$np_v_root/.np-at"
     [ -z "$np_v_skipped" ] ||
       np_variant_say "$np_v_name:$np_v_skipped has no counterpart in this runner, skipped"
@@ -1198,6 +1223,15 @@ export CX_ROOT
 # CrossOver initializes Rosetta's Windows thread-state support even without D3DMetal.
 if [ -f "$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib" ]; then
   export CX_APPLEGPTK_LIBD3DSHARED_PATH="$CX_ROOT/lib64/apple_gptk/external/libd3dshared.dylib"
+elif [ "$np_runner_kind" = "Free Wine" ]; then
+  # A free runner ships no GPTK: Apple's license forbids passing it on. Load it from the
+  # user's own copy, where libd3dshared finds D3DMetal.framework next to itself. The
+  # d3dmetal variant lays GPTK's d3d DLLs over the runner; without it this only sets up
+  # Rosetta's thread-state support, as CrossOver does.
+  np_gptk="${NOTPROTON_GPTK:-$HOME/Library/Application Support/GPTK/redist}"
+  if [ -f "$np_gptk/lib/external/libd3dshared.dylib" ]; then
+    export CX_APPLEGPTK_LIBD3DSHARED_PATH="$np_gptk/lib/external/libd3dshared.dylib"
+  fi
 fi
 
 wine_unix="$CX_ROOT/lib/wine/aarch64-unix"

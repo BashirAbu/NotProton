@@ -82,6 +82,28 @@ and the `steam.exe` helper built by `make bridge` in stock Wine 11.15
 this runner and already runs on that bridge, so nothing separate is built here.
 The app copies `lsteamclient` into each runner on Install or Repair.
 
+## Graphics: D3DMetal (DX11/DX12 on Metal)
+
+The runner is built without Vulkan and ships no Direct3D-to-Metal layer, so out of the
+box games get Wine's wined3d. D3DMetal comes from your own copy of Apple's Game Porting
+Toolkit, never from this repo or the runner (its license forbids passing it on):
+
+1. Download "Evaluation environment for Windows games" from
+   developer.apple.com/download/all (free Apple developer account).
+2. Open the inner disk image and copy its `redist` folder to
+   `~/Library/Application Support/GPTK/redist`, or set `NOTPROTON_GPTK` to where it is.
+3. Copy `examples/variants/d3dmetal-gptk.conf` to
+   `~/Library/Application Support/notproton/variants/`.
+4. Per game, pick "D3DMetal (GPTK)" or add
+   `NOTPROTON_RUNNER_VARIANT=d3dmetal %command%` to its launch options.
+
+The launcher points `CX_APPLEGPTK_LIBD3DSHARED_PATH` (read by this source's ntdll) at the
+GPTK `libd3dshared.dylib`; the variant lays GPTK's `d3d*`/`dxgi` DLLs and their links to
+`libd3dshared.dylib` over a per-game copy of the runner. 64-bit games only.
+`MTL_HUD_ENABLED=1` in the launch options shows Apple's Metal performance HUD.
+
+Tested: Order of the Sinking Star (DX12-only) runs, reporting feature level 12_2.
+
 ## Smoke test
 
 ```sh

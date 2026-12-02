@@ -800,5 +800,60 @@ wait "$held"
 resolve gc > /dev/null
 ok "and go once it doesn't" "$([ -e "$scratch.new" ] || [ -e "$scratch.old" ] || [ -e "$trash" ] || echo gone)" "gone"
 
+echo "== a link lands as a link to the file it resolves to (GPTK's unix libraries)"
+mkdir -p "$work/gptk/lib/external" "$work/gptk/lib/wine/x86_64-windows" "$work/gptk/lib/wine/x86_64-unix"
+printf 'shared\n' > "$work/gptk/lib/external/libd3dshared.dylib"
+dll "$work/gptk/lib/wine/x86_64-windows/dxgi.dll" gptk
+ln -s ../../external/libd3dshared.dylib "$work/gptk/lib/wine/x86_64-unix/dxgi.so"
+ln -s ../../external/missing.dylib "$work/gptk/lib/wine/x86_64-unix/gone.so"
+desc linked <<CONF
+src   = gptk/lib/wine
+dst   = lib/wine
+build = 26.3
+CONF
+: > "$work/log"
+ok "the variant runner is used" "$(resolve 'linked')" "$(newest linked)"
+built=$(newest linked)
+ok "the link is a link" "$([ -L "$built/lib/wine/x86_64-unix/dxgi.so" ] && echo link)" "link"
+ok "to the absolute file it resolved to" "$(readlink "$built/lib/wine/x86_64-unix/dxgi.so")" \
+  "$(cd "$work/gptk/lib/external" && pwd -P)/libd3dshared.dylib"
+ok "a link to nothing is left out" "$([ -e "$built/lib/wine/x86_64-unix/gone.so" ] || [ -L "$built/lib/wine/x86_64-unix/gone.so" ] || echo gone)" "gone"
+logged "and said so" "points at no file"
+printf 'shared, updated\n' > "$work/gptk/lib/external/libd3dshared.dylib"
+touch -t 203001010000 "$work/gptk/lib/external/libd3dshared.dylib"
+ok "a change behind a link rebuilds the runner" \
+  "$([ "$(resolve 'linked')" != "$built" ] && echo rebuilt)" "rebuilt"
+
+mkdir -p "$work/trees/linkbridge/x86_64-unix"
+dll "$work/trees/linkbridge/x86_64-windows-d3d.dll"
+ln -s "$work/gptk/lib/external/libd3dshared.dylib" "$work/trees/linkbridge/x86_64-unix/ntdll.so"
+desc linkbridge <<CONF
+src   = trees/linkbridge
+dst   = lib/wine
+build = 26.3
+CONF
+ok "a link onto the Steam bridge is refused" "$(resolve 'linkbridge')" "$base"
+
+echo "== a free runner loads libd3dshared from the user's own GPTK"
+gptk_block=$(sed -n '/^if \[ -f "\$CX_ROOT\/lib64\/apple_gptk\/external\/libd3dshared.dylib" \]; then$/,/^fi$/p' "$SRC")
+case "$gptk_block" in
+  *NOTPROTON_GPTK*) ;;
+  *) echo "  FAIL  the GPTK block was not found in $SRC"; fail=1 ;;
+esac
+gptk_path() {
+  HOME="$work" CX_ROOT="$base" np_runner_kind="$1" NOTPROTON_GPTK="${2:-}" \
+    sh -c "unset CX_APPLEGPTK_LIBD3DSHARED_PATH; [ -n \"\$NOTPROTON_GPTK\" ] || unset NOTPROTON_GPTK
+$gptk_block
+printf '%s' \"\${CX_APPLEGPTK_LIBD3DSHARED_PATH-}\""
+}
+mkdir -p "$work/Library/Application Support/GPTK/redist/lib/external"
+: > "$work/Library/Application Support/GPTK/redist/lib/external/libd3dshared.dylib"
+ok "the default GPTK folder is used" "$(gptk_path 'Free Wine')" \
+  "$work/Library/Application Support/GPTK/redist/lib/external/libd3dshared.dylib"
+ok "NOTPROTON_GPTK points elsewhere" "$(gptk_path 'Free Wine' "$work/gptk")" \
+  "$work/gptk/lib/external/libd3dshared.dylib"
+ok "a GPTK folder without libd3dshared sets nothing" "$(gptk_path 'Free Wine' "$work/nowhere")" ""
+ok "CrossOver never takes the user's GPTK" "$(gptk_path 'CrossOver')" ""
+
 [ "$fail" -eq 0 ] || exit 1
 echo "==> runnervariantcheck: variants build on demand, refuse bad trees and fall back"
