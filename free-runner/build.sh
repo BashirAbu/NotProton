@@ -118,6 +118,29 @@ cat > "$entitlements" <<'PLIST'
 PLIST
 codesign -f -s - --entitlements "$entitlements" "$install/lib/wine/x86_64-unix/wine"
 
+# Wine Mono (.NET) and Wine Gecko (embedded web pages). CrossOver ships them in the app;
+# without them Wine stops at prefix creation to offer a download. Versions and hashes
+# are the ones this Wine source pins in dlls/appwiz.cpl/addons.c.
+addons="$scratch/wine-addons"
+mkdir -p "$addons"
+fetch_addon() { # <url dir> <file> <sha256> <runner subdir>
+    [ -f "$addons/$2" ] || curl -fL -o "$addons/$2" "$1/$2"
+    got="$(shasum -a 256 "$addons/$2" | cut -d' ' -f1)"
+    if [ "$got" != "$3" ]; then
+        rm -f "$addons/$2"
+        echo "==> $2 is $got, expected $3" >&2
+        exit 1
+    fi
+    mkdir -p "$install/share/wine/$4"
+    cp -f "$addons/$2" "$install/share/wine/$4/"
+}
+fetch_addon https://dl.winehq.org/wine/wine-mono/10.4.1 wine-mono-10.4.1-x86.msi \
+    071f4b2887e1c97a11d791ff3d65be9429eed6dec4c2708888bfd546ba358e23 mono
+fetch_addon https://dl.winehq.org/wine/wine-gecko/2.47.4 wine-gecko-2.47.4-x86.msi \
+    26cecc47706b091908f7f814bddb074c61beb8063318e9efc5a7f789857793d6 gecko
+fetch_addon https://dl.winehq.org/wine/wine-gecko/2.47.4 wine-gecko-2.47.4-x86_64.msi \
+    e590b7d988a32d6aa4cf1d8aa3aa3d33766fdd4cf4c89c2dcc2095ecb28d066f gecko
+
 printf '%s\n' "$CX_VERSION" > "$install/share/notproton-free-version"
 
 echo "==> runner installed at $install"

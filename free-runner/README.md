@@ -27,6 +27,27 @@ To move to a newer CrossOver source release, set `CX_VERSION` and
   in ntdll) and msync.
 - Metal only: built without X11 and Vulkan.
 
+## Wine Mono and Gecko
+
+`build.sh` downloads Wine Mono 10.4.1 (.NET) and Wine Gecko 2.47.4 (embedded
+web pages) from dl.winehq.org into `scratch/wine-addons`, checks them against
+the SHA-256 hashes this Wine source pins in `dlls/appwiz.cpl/addons.c`, and
+puts them in the runner's `share/wine/mono` and `share/wine/gecko`, as
+CrossOver does. Without them Wine stops at prefix creation to offer a download.
+About 195 MB.
+
+## Install into NotProton
+
+```sh
+free-runner/install.sh
+```
+
+Copies the runner to
+`~/Library/Application Support/notproton/runners/crossover-free-<version>`.
+Then open NotProton (built from this branch) and click Install or Repair: the
+app copies lsteamclient in and lists the "Free Wine <version> - Rosetta"
+compatibility tool for Steam.
+
 ## Not built yet
 
 - gnutls: needed for TLS inside Windows apps (some launchers and online features).
