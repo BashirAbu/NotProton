@@ -354,7 +354,10 @@ fi
 case "$np_build" in *[!A-Za-z0-9.-]*) np_build="" ;; esac
 np_display=$(sed -n 's/.*"display_name"[[:space:]]*"\(.*\)".*/\1/p' \
   "$np_tool_dir/compatibilitytool.vdf" 2>/dev/null | head -1) || np_display=""
-[ -n "$np_display" ] || np_display="CrossOver build ${np_build:-unknown}"
+np_runner_kind="CrossOver"
+# free-runner/build.sh builds these from CrossOver's source, see free-runner/README.md.
+case "$np_build" in free-[0-9]*) np_runner_kind="Free Wine" ;; esac
+[ -n "$np_display" ] || np_display="$np_runner_kind build ${np_build:-unknown}"
 if [ -n "$STEAM_COMPAT_DATA_PATH" ]; then
   log="$STEAM_COMPAT_DATA_PATH/notproton-run.log"
 else
@@ -2173,7 +2176,9 @@ import_prefix_settings() {
 stage_step="runner check"
 if [ -z "$np_build" ] || [ ! -d "$CX_ROOT/lib/wine" ]; then
   echo "=== build ${np_build:-(none recorded)} behind this compatibility tool is not set up, set it up in NotProton ===" >> "$log" 2>&1 || true
-  show_alert "CrossOver is not set up" "The CrossOver build behind $(alert_safe "$np_display") is not set up. Set it up in NotProton, or pick another compatibility tool for this game."
+  setup_hint="Set it up in NotProton"
+  [ "$np_runner_kind" != "Free Wine" ] || setup_hint="Run free-runner/install.sh, then click Install in NotProton"
+  show_alert "$np_runner_kind is not set up" "The $np_runner_kind build behind $(alert_safe "$np_display") is not set up. $setup_hint, or pick another compatibility tool for this game."
   exit 1
 fi
 echo "runner: build $np_build ($np_display) at $CX_ROOT" >> "$log" 2>&1 || true

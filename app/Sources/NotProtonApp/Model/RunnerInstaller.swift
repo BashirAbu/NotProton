@@ -328,6 +328,8 @@ enum RunnerInstaller {
         guard let hash = Digest.sha256IfPresent(loader) else {
             throw StepFailure(step: step, detail: String(localized: "The clone has no Wine loader at \(loader.lastPathComponent)."))
         }
+        // A self-built runner changes with every build, so there is no hash to pin.
+        if build.isSelfBuilt { return }
         guard hash == build.loaderSHA256 else {
             throw StepFailure(
                 step: step,

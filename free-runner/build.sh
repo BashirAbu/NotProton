@@ -98,4 +98,26 @@ fi
 # Wine dlopens freetype by name, so it has to sit next to the unix libraries.
 cp -f "$deps/lib/libfreetype.6.dylib" "$install/lib/wine/x86_64-unix/"
 
+# NotProton's patcher extends the loader's existing entitlements with the dyld one
+# (DYLD_INSERT_LIBRARIES carries the Steam overlay). The linker's ad-hoc signature has
+# none, so sign it with what Wine needs plus that one. No hardened runtime, so these
+# only document intent; an x86_64 binary without it allows all of this anyway.
+entitlements="$scratch/wine-entitlements.plist"
+cat > "$entitlements" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.allow-jit</key><true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+    <key>com.apple.security.cs.disable-executable-page-protection</key><true/>
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
+    <key>com.apple.security.cs.allow-dyld-environment-variables</key><true/>
+</dict>
+</plist>
+PLIST
+codesign -f -s - --entitlements "$entitlements" "$install/lib/wine/x86_64-unix/wine"
+
+printf '%s\n' "$CX_VERSION" > "$install/share/notproton-free-version"
+
 echo "==> runner installed at $install"

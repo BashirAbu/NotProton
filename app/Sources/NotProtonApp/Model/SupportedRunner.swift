@@ -44,6 +44,10 @@ struct RunnerBuild: Sendable, Equatable, Identifiable {
         )
     }
 
+    // Built from CrossOver's source by free-runner/build.sh rather than cloned from CrossOver.app.
+    // Its files carry no pinned hashes and its ntdll needs no binary patch.
+    var isSelfBuilt: Bool { SelfBuiltRunner.isID(bundleVersion) && flavor == nil }
+
     var flavorName: String { flavor?.uppercased() ?? "Rosetta" }
 
     var displayVersion: String { "\(releaseVersion) \(flavorName)" }
@@ -117,7 +121,8 @@ enum SupportedRunners {
         case .build(let id): id
         case .nobody: nil
         }
-        let served = all.filter { installed.contains($0.id) }.flatMap { build in
+        let candidates = all.filter { installed.contains($0.id) } + builds.filter(\.isSelfBuilt)
+        let served = candidates.flatMap { build in
             build.tools.enumerated().map { index, tool in
                 let name = build.id == holder && index == 0 ? legacyToolName : tool.name
                 return InstalledTool(
@@ -320,7 +325,7 @@ enum SupportedRunners {
     }
 
     static func build(id: String) -> RunnerBuild? {
-        all.first { $0.id == id }
+        all.first { $0.id == id } ?? SelfBuiltRunner.build(id: id)
     }
 
     static func displayVersion(forID id: String) -> String {
@@ -332,5 +337,36 @@ enum SupportedRunners {
         return all.map(\.releaseVersion)
             .filter { seen.insert($0).inserted }
             .joined(separator: ", ")
+    }
+}
+
+// Runners built by free-runner/build.sh from CodeWeavers' published CrossOver source.
+// free-runner/install.sh puts one in runners/crossover-free-<version>, so the build id is
+// free-<CrossOver source version>. x86_64 only, run through Rosetta.
+enum SelfBuiltRunner {
+
+    static let prefix = "free-"
+
+    static func isID(_ id: String) -> Bool {
+        guard id.hasPrefix(prefix) else { return false }
+        let version = id.dropFirst(prefix.count)
+        return !version.isEmpty && version.first != "." && version.last != "."
+            && version.allSatisfy { $0.isASCII && ($0.isNumber || $0 == ".") }
+    }
+
+    static func build(id: String) -> RunnerBuild? {
+        guard isID(id) else { return nil }
+        let version = String(id.dropFirst(prefix.count))
+        return RunnerBuild(
+            bundleVersion: id,
+            releaseVersion: "Free Wine \(version)",
+            flavor: nil,
+            loaderSHA256: "",
+            cleanNtdll: [:],
+            patchedNtdll: [:],
+            tools: [
+                CompatTool(name: "notproton-free-\(version)", flavor: .rosetta, display: "Free Wine \(version) - Rosetta"),
+            ]
+        )
     }
 }
