@@ -1,0 +1,15 @@
+--- a/dlls/win32u/vulkan.c	2026-12-02 20:49:15
++++ b/dlls/win32u/vulkan.c	2026-12-02 20:49:15
+@@ -2993,6 +2993,12 @@
+     .p_map_instance_extensions = lazydrv_map_instance_extensions,
+     .p_map_device_extensions = lazydrv_map_device_extensions,
+ };
++
++#ifndef SONAME_LIBVULKAN
++/* Built --without-vulkan: CW HACK 25909 below still names the library. With
++ * none installed, dlopen fails and Vulkan is reported as unavailable. */
++#define SONAME_LIBVULKAN "libvulkan.1.dylib"
++#endif
+ 
+ static void vulkan_init_once(void)
+ {

@@ -1,0 +1,60 @@
+# Free Wine runner (personal fork)
+
+A Wine runner built from CodeWeavers' open-source CrossOver release
+(LGPL), so NotProton can run Steam games without a paid CrossOver.app.
+
+## Build
+
+```sh
+brew install mingw-w64 bison flex autoconf automake pkgconf gettext cmake ninja
+free-runner/build.sh
+```
+
+The script downloads `crossover-sources-<version>.tar.gz` from
+media.codeweavers.com, checks its SHA-256, builds x86_64 freetype and
+Wine from it, and installs the runner to `scratch/wine-install-x86_64`.
+The first build takes a while. Later runs only rebuild what changed.
+
+To move to a newer CrossOver source release, set `CX_VERSION` and
+`CX_SHA256` at the top of `build.sh`.
+
+## What it is
+
+- CrossOver 26.3.0 source, Wine 11.0 base.
+- x86_64 only, run under Rosetta. The source has no FEX/arm64 macOS support.
+- 32-bit and 64-bit Windows games (`--enable-archs=i386,x86_64`).
+- Includes CrossOver's D3DMetal glue (winemac.drv, `CX_APPLEGPTK_LIBD3DSHARED_PATH`
+  in ntdll) and msync.
+- Metal only: built without X11 and Vulkan.
+
+## Not built yet
+
+- gnutls: needed for TLS inside Windows apps (some launchers and online features).
+- gstreamer: needed for some in-game video playback.
+
+## Disk use and time
+
+Measured on an Apple Silicon Mac: the full build takes about 5 minutes and
+`scratch/` holds about 2.7 GB (source ~1 GB, build tree ~1.1 GB, finished
+runner ~655 MB). Deleting everything except `scratch/wine-install-x86_64`
+afterwards leaves only the runner.
+
+## Patches
+
+`patches/*.patch` are applied to the Wine source once each (a stamp file in
+the source tree records it).
+
+- `0001-win32u-build-without-vulkan.patch`: CrossOver's code names
+  `SONAME_LIBVULKAN` even when built `--without-vulkan`. Without it, the
+  build fails. At runtime Vulkan just reports as unavailable.
+
+## Smoke test
+
+```sh
+WINEPREFIX="$PWD/scratch/test-prefix" scratch/wine-install-x86_64/bin/wine wineboot -i
+WINEPREFIX="$PWD/scratch/test-prefix" scratch/wine-install-x86_64/bin/wine cmd /c ver
+```
+
+Expected: a Windows 10 prefix with system32 and syswow64, and
+`Microsoft Windows 10.0.19045`. An `err:vulkan` line about
+`libvulkan.1.dylib` is expected for this Metal-only build.
