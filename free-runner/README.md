@@ -68,6 +68,19 @@ the source tree records it).
 - `0001-win32u-build-without-vulkan.patch`: CrossOver's code names
   `SONAME_LIBVULKAN` even when built `--without-vulkan`. Without it, the
   build fails. At runtime Vulkan just reports as unavailable.
+- `0002-ntdll-route-steamclient-to-lsteamclient.patch`: the source version of
+  `ntdll-patch/` (which binary-patches CrossOver's prebuilt ntdll). When a game
+  loads Valve's `steamclient64.dll` / `steamclient.dll` (or the 32-bit
+  `gameoverlayrenderer.dll`), ntdll loads `lsteamclient.dll` and points each
+  matching export at it. So this runner needs no hash pins or binary patching.
+
+## Steam bridge
+
+The free runner uses the same bridge as the CrossOver runners: `lsteamclient`
+and the `steam.exe` helper built by `make bridge` in stock Wine 11.15
+(`scratch/wine`, `scratch/wine-build-dual`). CrossOver 26.3 is Wine 11.0 like
+this runner and already runs on that bridge, so nothing separate is built here.
+The app copies `lsteamclient` into each runner on Install or Repair.
 
 ## Smoke test
 

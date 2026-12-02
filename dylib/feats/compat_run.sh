@@ -2846,20 +2846,24 @@ fi
 bridge_src="$np_support/bridge"
 prefix_steam="$WINEPREFIX/drive_c/Program Files (x86)/Steam"
 verify_runner() {
-  if [ ! -d "$bridge_src/wine/$np_build" ]; then
+  # A free runner's ntdll is patched in source (free-runner/patches), so the bridge
+  # stages no ntdll for it.
+  if [ "$np_runner_kind" = "Free Wine" ]; then
+    :
+  elif [ ! -d "$bridge_src/wine/$np_build" ]; then
     echo "=== no patched ntdll for build $np_build in the bridge, set it up in NotProton ===" >> "$log" 2>&1 || true
-    return
+  else
+    for arch in x86_64-windows i386-windows aarch64-windows; do
+      staged="$bridge_src/wine/$np_build/$arch/ntdll.dll"
+      live="$CX_ROOT/lib/wine/$arch/ntdll.dll"
+      [ -f "$staged" ] || continue
+      if [ ! -f "$live" ]; then
+        echo "=== runner has no $arch ntdll, set up the runner in NotProton ===" >> "$log" 2>&1 || true
+      elif ! cmp -s "$staged" "$live"; then
+        echo "=== runner $arch ntdll is not the patched copy, set up the runner in NotProton ===" >> "$log" 2>&1 || true
+      fi
+    done
   fi
-  for arch in x86_64-windows i386-windows aarch64-windows; do
-    staged="$bridge_src/wine/$np_build/$arch/ntdll.dll"
-    live="$CX_ROOT/lib/wine/$arch/ntdll.dll"
-    [ -f "$staged" ] || continue
-    if [ ! -f "$live" ]; then
-      echo "=== runner has no $arch ntdll, set up the runner in NotProton ===" >> "$log" 2>&1 || true
-    elif ! cmp -s "$staged" "$live"; then
-      echo "=== runner $arch ntdll is not the patched copy, set up the runner in NotProton ===" >> "$log" 2>&1 || true
-    fi
-  done
   for arch in i386-windows x86_64-windows "${wine_unix##*/}"; do
     case "$arch" in
       *-unix) name="lsteamclient.so" ;;

@@ -1,0 +1,143 @@
+--- a/dlls/ntdll/loader.c	2026-12-02 21:19:22
++++ b/dlls/ntdll/loader.c	2026-12-02 21:19:22
+@@ -2272,7 +2272,116 @@
+ #ifdef __x86_64__
+ static void apply_fuzzy_binary_patches( WINE_MODREF* wm );
+ #endif
++
++#if defined(__i386__) || defined(__x86_64__)
++/* NotProton (free-runner/patches): route Valve's Windows steamclient to lsteamclient.
++ * Source version of ntdll-patch/detour.c and detour32.c, which binary-patch CrossOver's
++ * prebuilt ntdll at this same point in build_module. Each export of steamclient that
++ * lsteamclient also exports is rewritten to jump to lsteamclient's. */
++static BOOL np_basename_is( const WINE_MODREF *wm, const WCHAR *name )
++{
++    return wm->ldr.BaseDllName.Buffer && !wcsicmp( wm->ldr.BaseDllName.Buffer, name );
++}
++
++static HMODULE np_load_lsteamclient( LPCWSTR load_path )
++{
++    UNICODE_STRING name = RTL_CONSTANT_STRING( L"lsteamclient.dll" );
++    HMODULE module;
+ 
++    if (!LdrGetDllHandle( load_path, 0, &name, &module ) && module) return module;
++    if (!LdrLoadDll( load_path, 0, &name, &module ) && module) return module;
++    WARN( "lsteamclient.dll did not load, steamclient loads as it is\n" );
++    return NULL;
++}
++
++static void np_write_jump( BYTE *src, void *target )
++{
++#ifdef __x86_64__
++    src[0] = 0x48; src[1] = 0xb8;            /* movabs rax, target */
++    memcpy( src + 2, &target, sizeof(target) );
++    src[10] = 0xff; src[11] = 0xe0;          /* jmp rax */
++#else
++    src[0] = 0xb8;                           /* mov eax, target */
++    memcpy( src + 1, &target, sizeof(target) );
++    src[5] = 0xff; src[6] = 0xe0;            /* jmp eax */
++#endif
++}
++
++/* Leaves the whole image writable and executable, as the binary detour does. */
++static BOOL np_redirect_exports( BYTE *sc, HMODULE lsteam )
++{
++    IMAGE_NT_HEADERS *nt = RtlImageNtHeader( (HMODULE)sc );
++    const IMAGE_EXPORT_DIRECTORY *exports;
++    const DWORD *names, *funcs;
++    const WORD *ords;
++    void *base = sc;
++    SIZE_T size;
++    ULONG old, dir_size, i;
++
++    if (!nt) return FALSE;
++    size = nt->OptionalHeader.SizeOfImage;
++    if (NtProtectVirtualMemory( NtCurrentProcess(), &base, &size, PAGE_EXECUTE_READWRITE, &old ))
++        return FALSE;
++    if (!(exports = RtlImageDirectoryEntryToData( (HMODULE)sc, TRUE, IMAGE_DIRECTORY_ENTRY_EXPORT, &dir_size )))
++        return FALSE;
++
++    names = (const DWORD *)(sc + exports->AddressOfNames);
++    funcs = (const DWORD *)(sc + exports->AddressOfFunctions);
++    ords = (const WORD *)(sc + exports->AddressOfNameOrdinals);
++    for (i = 0; i < exports->NumberOfNames; i++)
++    {
++        ANSI_STRING name;
++        void *proc;
++
++        RtlInitAnsiString( &name, (const char *)sc + names[i] );
++        if (!LdrGetProcedureAddress( lsteam, &name, 0, &proc ) && proc)
++            np_write_jump( sc + funcs[ords[i]], proc );
++    }
++    return TRUE;
++}
++
++/* Called right after the MODREF is made, before imports are fixed up. */
++static void np_redirect_steamclient( WINE_MODREF *wm, LPCWSTR load_path, DWORD *flags,
++                                     ULONG_PTR file_image_base )
++{
++    BYTE *sc = wm->ldr.DllBase;
++    IMAGE_NT_HEADERS *nt = RtlImageNtHeader( (HMODULE)sc );
++    HMODULE lsteam;
++#ifdef __x86_64__
++    if (!np_basename_is( wm, L"steamclient64.dll" )) return;
++    if (!nt || !(lsteam = np_load_lsteamclient( load_path ))) return;
++    if (!np_redirect_exports( sc, lsteam )) return;
++    /* Report success instead of forwarding: lsteamclient's DllMain has to run while
++     * lsteamclient is loading, not while this stub is. */
++    if (nt->OptionalHeader.AddressOfEntryPoint)
++    {
++        BYTE *entry = sc + nt->OptionalHeader.AddressOfEntryPoint;
++        entry[0] = 0xb8; entry[1] = 0x01; entry[2] = entry[3] = entry[4] = 0; /* mov eax, 1 */
++        entry[5] = 0xc3;                                                       /* ret */
++    }
++    TRACE( "steamclient64.dll routed to lsteamclient.dll\n" );
++#else
++    BOOL is_steamclient = np_basename_is( wm, L"steamclient.dll" );
++    IMAGE_NT_HEADERS *lnt;
++
++    if (!is_steamclient && !np_basename_is( wm, L"gameoverlayrenderer.dll" )) return;
++    if (!nt || !(lsteam = np_load_lsteamclient( load_path ))) return;
++    if (!np_redirect_exports( sc, lsteam )) return;
++    lnt = RtlImageNtHeader( lsteam );
++    if (nt->OptionalHeader.AddressOfEntryPoint && lnt && lnt->OptionalHeader.AddressOfEntryPoint)
++        np_write_jump( sc + nt->OptionalHeader.AddressOfEntryPoint,
++                       (BYTE *)lsteam + lnt->OptionalHeader.AddressOfEntryPoint );
++    if (is_steamclient)
++    {
++        /* Its imports stay unresolved and its header keeps the base it was linked at. */
++        *flags |= DONT_RESOLVE_DLL_REFERENCES;
++        nt->OptionalHeader.ImageBase = file_image_base;
++    }
++    TRACE( "%s routed to lsteamclient.dll\n", debugstr_w( wm->ldr.BaseDllName.Buffer ) );
++#endif
++}
++#endif
++
+ /*************************************************************************
+  *		build_module
+  *
+@@ -2289,10 +2398,12 @@
+     WINE_MODREF *wm;
+     NTSTATUS status;
+     SIZE_T map_size;
++    ULONG_PTR file_image_base;
+ 
+     if (!(nt = RtlImageNtHeader( *module ))) return STATUS_INVALID_IMAGE_FORMAT;
+ 
+     map_size = (nt->OptionalHeader.SizeOfImage + page_size - 1) & ~(page_size - 1);
++    file_image_base = nt->OptionalHeader.ImageBase;
+     if ((status = perform_relocations( *module, nt, map_size ))) return status;
+ 
+     is_builtin = ((char *)nt - signature >= sizeof(builtin_signature) &&
+@@ -2309,6 +2420,10 @@
+     wm->system = system;
+ 
+     update_load_config( *module );
++
++#if defined(__i386__) || defined(__x86_64__)
++    np_redirect_steamclient( wm, load_path, &flags, file_image_base );
++#endif
+ 
+     /* fixup imports */
+ 
